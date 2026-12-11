@@ -14,26 +14,61 @@ class GeneratorButton(Container):
         text: str | None = None,
         icon: IconValue | None = None,
         color: ColorValue | None = None,
+        expanded_width: int | None = None,
         on_click: OptionalControlEventCallable = None,
     ):
         super().__init__()
+        self.text = Text(text)
         self.content = Row(
             controls=[
                 Icon(icon, color=Colors.WHITE),
-                Text(text),
-            ]
+                self.text,
+            ],
+            alignment=MainAxisAlignment.CENTER
         )
+        self.expanded_width = expanded_width
+        self.alignment = alignment.center
         self.padding = 10
         self.border_radius = 20
         self.bgcolor = color
         self.on_click = on_click
         self.ink = True
 
+    def did_mount(self):
+        if not self.page.platform in (
+            PagePlatform.ANDROID,
+            PagePlatform.IOS,
+            PagePlatform.ANDROID_TV,
+        ):
+            self.alignment = None
+            self.expand = False
+            self.open = False
+            self.text.visible = False
+            self.width = 45 if not self.open else self.expanded_width
+            self.animate = Animation(300, AnimationCurve.DECELERATE)
+            self.on_hover = self._on_hover
+
+    def _on_hover(self, e: HoverEvent):
+        if self.page.platform in (
+            PagePlatform.ANDROID,
+            PagePlatform.IOS,
+            PagePlatform.ANDROID_TV,
+        ):
+            return
+
+        self.open = e.data == "true"
+        self.text.visible = self.open
+        self.width = 45 if not self.open else self.expanded_width
+        self.text.update()
+        self.update()
+
 
 def main(page: Page):
     page.title = "Generador de QR en tiempo real"
     page.padding = 24
     page.horizontal_alignment = CrossAxisAlignment.CENTER
+
+    page.platform = PagePlatform.ANDROID
 
     qr_image = Image(
         width=240,
@@ -143,8 +178,9 @@ def main(page: Page):
                             color=Colors.GREEN_800,
                             on_click=lambda e: (
                                 setattr(data_field, "value", "https://wa.me/numero"),
-                                data_field.update()
-                            )
+                                data_field.update(),
+                            ),
+                            expanded_width=235,
                         ),
                         GeneratorButton(
                             text="Generar Link",
@@ -152,12 +188,24 @@ def main(page: Page):
                             color=Colors.BLUE,
                             on_click=lambda e: (
                                 setattr(data_field, "value", "https://"),
-                                data_field.update()
-                            )
+                                data_field.update(),
+                            ),
+                            expanded_width=135,
+                        ),
+                        GeneratorButton(
+                            text="Generar Desde Imagen",
+                            icon=Icons.IMAGE,
+                            color=Colors.BLUE_GREY_700,
+                            on_click=lambda e: (
+                                setattr(data_field, "value", "https://"),
+                                data_field.update(),
+                            ),
+                            expanded_width=200,
                         ),
                     ],
                     scroll="auto",
                     expand=True,
+                    wrap=True,
                 ),
                 save_button,
             ],

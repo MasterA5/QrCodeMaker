@@ -1,0 +1,37 @@
+name: Build Windows App
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    # Usamos windows-2022 porque Flet 0.28.3 (Flutter 3.29.2) requiere VS 2022
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install dependencies
+        run: |
+          uv sync
+          # Si no usas pyproject.toml / uv.lock y usas requirements.txt, reemplaza la línea de arriba por:
+          # uv pip install --system "flet==0.28.3" -r requirements.txt
+
+      - name: Build Windows executable
+        run: |
+          uv run flet build windows -vv
+
+      - name: Upload Windows Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: QrCodeMaker-Windows
+          path: build/windows/

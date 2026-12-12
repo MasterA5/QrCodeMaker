@@ -1,11 +1,23 @@
 from __future__ import annotations
 
 import base64
+import math
 from io import BytesIO
 from pathlib import Path
 
-import qrcode
 from flet import *
+from flet_routing import FletRouter, Params
+from PIL import Image as PILImage
+from PIL import ImageDraw
+import qrcode
+
+
+def is_mobile_device(page_platform: PagePlatform):
+    return page_platform in (
+        PagePlatform.ANDROID,
+        PagePlatform.IOS,
+        PagePlatform.ANDROID_TV,
+    )
 
 
 class GeneratorButton(Container):
@@ -24,7 +36,7 @@ class GeneratorButton(Container):
                 Icon(icon, color=Colors.WHITE),
                 self.text,
             ],
-            alignment=MainAxisAlignment.CENTER
+            alignment=MainAxisAlignment.CENTER,
         )
         self.expanded_width = expanded_width
         self.alignment = alignment.center
@@ -35,11 +47,7 @@ class GeneratorButton(Container):
         self.ink = True
 
     def did_mount(self):
-        if not self.page.platform in (
-            PagePlatform.ANDROID,
-            PagePlatform.IOS,
-            PagePlatform.ANDROID_TV,
-        ):
+        if not is_mobile_device(self.page.platform):
             self.alignment = None
             self.expand = False
             self.open = False
@@ -49,11 +57,7 @@ class GeneratorButton(Container):
             self.on_hover = self._on_hover
 
     def _on_hover(self, e: HoverEvent):
-        if self.page.platform in (
-            PagePlatform.ANDROID,
-            PagePlatform.IOS,
-            PagePlatform.ANDROID_TV,
-        ):
+        if is_mobile_device(self.page.platform):
             return
 
         self.open = e.data == "true"
@@ -63,6 +67,401 @@ class GeneratorButton(Container):
         self.update()
 
 
+class Home(View):
+    def __init__(self, params: Params):
+        super().__init__()
+        self.params = params
+        self.router: FletRouter = self.params.router
+        self.export_mode: str = "png"  # "png" o "pdf"
+        self.last_pdf_bytes: bytes | None = None
+
+        self.appbar = AppBar(
+            leading=IconButton(
+                Icons.ARROW_BACK,
+                on_click=self.router.back(),
+                visible=len(self.router.stack) > 1,
+            ),
+            title=Row(
+                controls=[
+                    Icon(
+                        Icons.QR_CODE,
+                        color=Colors.WHITE,
+                    ),
+                    Text("QR Maker"),
+                ],
+                vertical_alignment=CrossAxisAlignment.CENTER,
+            ),
+        )
+
+        self.file_picker = FilePicker(on_result=self.on_save_result)
+        self.data_field = TextField(
+            value="https://google.com",
+            label="Ingresa los datos para crear el QR",
+            on_change=self.on_text_change,
+            on_submit=self.on_text_change,
+            autofocus=True,
+            width=360,
+        )
+        self.grid_switch = Switch(
+            label="Grilla X × Y",
+            value=True,
+            on_change=self.on_grid_change,
+        )
+        self.cols_field = TextField(
+            value="4",
+            label="Columnas (X)",
+            width=110,
+            keyboard_type=KeyboardType.NUMBER,
+            on_change=self.on_grid_change,
+            visible=True,
+        )
+        self.rows_field = TextField(
+            value="4",
+            label="Filas (Y)",
+            width=110,
+            keyboard_type=KeyboardType.NUMBER,
+            on_change=self.on_grid_change,
+            visible=True,
+        )
+        self.unique_switch = Switch(
+            label="Valor Unico",
+            value=False,
+            on_change=self.on_grid_change,
+        )
+        self.unique_field = TextField(
+            value="4",
+            label="Valor X e Y",
+            width=120,
+            keyboard_type=KeyboardType.NUMBER,
+            on_change=self.on_grid_change,
+            visible=False,
+        )
+
+        self.qr_image = Image(
+            width=260,
+            height=260,
+            fit=ImageFit.CONTAIN,
+            visible=False,
+        )
+        self.status_text = Text(
+            "Escribe algo para generar el código QR...",
+            color=Colors.GREY_600,
+        )
+        self.save_png_button = ElevatedButton(
+            "Guardar como PNG",
+            icon=Icons.DOWNLOAD,
+            disabled=True,
+        )
+        self.save_pdf_button = ElevatedButton(
+            "Exportar como PDF",
+            icon=Icons.PICTURE_AS_PDF,
+            disabled=True,
+        )
+
+        self.controls = [
+            Column(
+                controls=[
+                    Container(
+                        content=self.qr_image,
+                        padding=12,
+                        bgcolor=Colors.WHITE,
+                        border_radius=12,
+                    ),
+                    self.data_field,
+                    Column(
+                        controls=[
+                            Row(
+                                controls=[
+                                    self.grid_switch,
+                                    self.cols_field,
+                                    self.rows_field,
+                                ],
+                                alignment=MainAxisAlignment.CENTER,
+                                spacing=12,
+                                wrap=True,
+                            ),
+                            Row(
+                                controls=[self.unique_switch, self.unique_field],
+                                alignment=MainAxisAlignment.CENTER,
+                                spacing=12,
+                                wrap=True,
+                            ),
+                        ]
+                    ),
+                    Row(
+                        controls=[
+                            GeneratorButton(
+                                text="Generar Link Para Whatsapp",
+                                icon=Icons.CHAT,
+                                color=Colors.GREEN_800,
+                                on_click=lambda e: self._set_preset_data(
+                                    "https://wa.me/numero"
+                                ),
+                                expanded_width=235,
+                            ),
+                            GeneratorButton(
+                                text="Generar Link",
+                                icon=Icons.LINK,
+                                color=Colors.BLUE,
+                                on_click=lambda e: self._set_preset_data(
+                                    "https://google.com"
+                                ),
+                                expanded_width=135,
+                            ),
+                        ],
+                        scroll="auto",
+                        expand=True,
+                        wrap=is_mobile_device(self.page.platform)
+                        if self.page is not None
+                        else True,
+                    ),
+                    Row(
+                        controls=[
+                            self.save_png_button,
+                            self.save_pdf_button,
+                        ],
+                        alignment=MainAxisAlignment.CENTER,
+                        spacing=12,
+                        wrap=True,
+                    ),
+                    self.status_text,
+                ],
+                horizontal_alignment=CrossAxisAlignment.CENTER,
+                spacing=16,
+            )
+        ]
+
+    def _set_preset_data(self, value: str):
+        self.data_field.value = value
+        self.data_field.update()
+        self.render_qr(value)
+
+    def _parse_grid_dimensions(self) -> tuple[int, int]:
+        if self.unique_switch.value:
+            try:
+                size = max(1, min(64, int(self.unique_field.value or "1")))
+            except ValueError:
+                size = 1
+            return size, size
+
+        try:
+            cols = max(1, min(64, int(self.cols_field.value or "1")))
+        except ValueError:
+            cols = 1
+
+        try:
+            rows = max(1, min(64, int(self.rows_field.value or "1")))
+        except ValueError:
+            rows = 1
+
+        return cols, rows
+
+    def _build_single_qr(
+        self, texto: str, box_size: int = 8, border: int = 2
+    ) -> PILImage.Image:
+        qr = qrcode.QRCode(
+            version=None,
+            error_correction=qrcode.constants.ERROR_CORRECT_M,
+            box_size=box_size,
+            border=border,
+        )
+        qr.add_data(texto)
+        qr.make(fit=True)
+        return qr.make_image(fill_color="black", back_color="white").convert("RGB")
+
+    def _build_grid_image(self, texto: str, cols: int, rows: int) -> PILImage.Image:
+        total_cells = cols * rows
+        if total_cells <= 25:
+            cell_size = 180
+            gap = 12
+            box_size = 5
+        elif total_cells <= 128:
+            cell_size = 110
+            gap = 8
+            box_size = 3
+        else:
+            cell_size = 72
+            gap = 4
+            box_size = 2
+
+        margin = gap * 2
+        width = margin * 2 + cols * cell_size + max(0, cols - 1) * gap
+        height = margin * 2 + rows * cell_size + max(0, rows - 1) * gap
+
+        canvas = PILImage.new("RGB", (width, height), "white")
+        draw = ImageDraw.Draw(canvas)
+
+        base_qr = self._build_single_qr(texto, box_size=box_size, border=1)
+        qr_inner_size = max(16, cell_size - 8)
+        resized_qr = base_qr.resize(
+            (qr_inner_size, qr_inner_size),
+            PILImage.Resampling.NEAREST,
+        )
+
+        for r in range(rows):
+            for c in range(cols):
+                x0 = margin + c * (cell_size + gap)
+                y0 = margin + r * (cell_size + gap)
+                x1 = x0 + cell_size
+                y1 = y0 + cell_size
+
+                draw.rectangle([x0, y0, x1, y1], outline="#D0D7DE", width=1)
+                paste_x = x0 + (cell_size - qr_inner_size) // 2
+                paste_y = y0 + (cell_size - qr_inner_size) // 2
+                canvas.paste(resized_qr, (paste_x, paste_y))
+
+        return canvas
+
+    def _build_pdf_bytes(self, grid_img: PILImage.Image, cols: int, rows: int) -> bytes:
+        max_rows_per_page = 32
+        pages: list[PILImage.Image] = []
+
+        if rows <= max_rows_per_page:
+            pages.append(grid_img)
+        else:
+            num_pages = math.ceil(rows / max_rows_per_page)
+            row_height = grid_img.height / rows
+            for p in range(num_pages):
+                start_row = p * max_rows_per_page
+                end_row = min(rows, (p + 1) * max_rows_per_page)
+                top = int(start_row * row_height)
+                bottom = int(end_row * row_height)
+                cropped = grid_img.crop((0, top, grid_img.width, bottom))
+                pages.append(cropped)
+
+        pdf_buffer = BytesIO()
+        first_page, *rest_pages = pages
+        first_page.save(
+            pdf_buffer,
+            format="PDF",
+            resolution=150.0,
+            save_all=bool(rest_pages),
+            append_images=rest_pages,
+        )
+        return pdf_buffer.getvalue()
+
+    def render_qr(self, data: str):
+        texto = data.strip()
+        if not texto:
+            self.qr_image.visible = False
+            self.qr_image.src_base64 = None
+            self.last_pdf_bytes = None
+            self.save_png_button.disabled = True
+            self.save_pdf_button.disabled = True
+            self.status_text.value = "Escribe algo para generar el código QR..."
+            if self.page is not None:
+                self.page.update()
+            return
+
+        if self.grid_switch.value or self.unique_switch.value:
+            cols, rows = self._parse_grid_dimensions()
+            img = self._build_grid_image(texto, cols, rows)
+            self.last_pdf_bytes = self._build_pdf_bytes(img, cols, rows)
+            modo = "Valor Único" if self.unique_switch.value else "Grilla"
+            desc = (
+                f"{modo} {cols}×{rows} ({cols * rows} QRs) | Caracteres: {len(texto)}"
+            )
+        else:
+            img = self._build_single_qr(texto, box_size=10, border=2)
+            self.last_pdf_bytes = self._build_pdf_bytes(img, 1, 1)
+            desc = f"QR individual | Caracteres: {len(texto)}"
+
+        buffer = BytesIO()
+        img.save(buffer, format="PNG")
+        b64_data = base64.b64encode(buffer.getvalue()).decode("utf-8")
+
+        self.qr_image.src_base64 = b64_data
+        self.qr_image.visible = True
+        self.save_png_button.disabled = False
+        self.save_pdf_button.disabled = False
+        self.status_text.value = desc
+        if self.page is not None:
+            self.page.update()
+
+    def on_text_change(self, e: ControlEvent):
+        self.render_qr(e.control.value or "")
+
+    def _sync_switch_fields(self):
+        self.cols_field.visible = self.grid_switch.value
+        self.rows_field.visible = self.grid_switch.value
+        self.unique_field.visible = self.unique_switch.value
+
+        self.grid_switch.update()
+        self.unique_switch.update()
+        self.cols_field.update()
+        self.rows_field.update()
+        self.unique_field.update()
+
+    def on_grid_change(self, e: ControlEvent):
+        if int(e.control.value) > 64:
+            e.control.value = "64"
+
+        e.control.update()
+            
+        if e.control is self.grid_switch and self.grid_switch.value:
+            self.unique_switch.value = False
+            self._sync_switch_fields()
+        elif e.control is self.unique_switch and self.unique_switch.value:
+            self.grid_switch.value = False
+            self._sync_switch_fields()
+        elif e.control in (self.grid_switch, self.unique_switch):
+            self._sync_switch_fields()
+
+        self.render_qr(self.data_field.value or "")
+
+    def save_img(self, e: ControlEvent):
+        if not self.qr_image.src_base64:
+            return
+
+        self.export_mode = "png"
+        self.file_picker.save_file(
+            dialog_title="Guardar código QR como PNG",
+            file_name="codigo_qr.png",
+            allowed_extensions=["png"],
+        )
+
+    def save_pdf(self, e: ControlEvent):
+        if not self.last_pdf_bytes:
+            return
+
+        self.export_mode = "pdf"
+        self.file_picker.save_file(
+            dialog_title="Exportar código QR como PDF",
+            file_name="codigo_qr.pdf",
+            allowed_extensions=["pdf"],
+        )
+
+    def did_mount(self):
+        self.save_png_button.on_click = self.save_img
+        self.save_pdf_button.on_click = self.save_pdf
+
+        if self.page is not None and self.file_picker not in self.page.overlay:
+            self.page.overlay.append(self.file_picker)
+
+        self.render_qr(self.data_field.value or "")
+
+    def on_save_result(self, e: FilePickerResultEvent):
+        if not e.path:
+            return
+
+        if self.export_mode == "pdf" and self.last_pdf_bytes:
+            target_path = Path(e.path)
+            if target_path.suffix.lower() != ".pdf":
+                target_path = target_path.with_suffix(".pdf")
+            target_path.write_bytes(self.last_pdf_bytes)
+            self.status_text.value = f"PDF exportado en: {target_path}"
+        elif self.qr_image.src_base64:
+            target_path = Path(e.path)
+            if target_path.suffix.lower() != ".png":
+                target_path = target_path.with_suffix(".png")
+            img_bytes = base64.b64decode(self.qr_image.src_base64)
+            target_path.write_bytes(img_bytes)
+            self.status_text.value = f"PNG guardado en: {target_path}"
+
+        if self.page is not None:
+            self.page.update()
+
+
 def main(page: Page):
     page.title = "Generador de QR en tiempo real"
     page.padding = 24
@@ -70,151 +469,14 @@ def main(page: Page):
 
     page.platform = PagePlatform.ANDROID
 
-    qr_image = Image(
-        width=240,
-        height=240,
-        fit=ImageFit.CONTAIN,
-        visible=False,
+    router = FletRouter(
+        page=page,
+        initial_route="/",
     )
 
-    status_text = Text(
-        "Escribe algo para generar el código QR...",
-        color=Colors.GREY_600,
-    )
-
-    save_button = ElevatedButton(
-        "Guardar QR como PNG",
-        icon=Icons.DOWNLOAD,
-        disabled=True,
-    )
-
-    def render_qr(data: str):
-        texto = data.strip()
-        if not texto:
-            qr_image.visible = False
-            qr_image.src_base64 = None
-            save_button.disabled = True
-            status_text.value = "Escribe algo para generar el código QR..."
-            page.update()
-            return
-
-        # Crear una instancia limpia evita que se sumen textos anteriores
-        qr = qrcode.QRCode(
-            version=None,
-            error_correction=qrcode.constants.ERROR_CORRECT_M,
-            box_size=10,
-            border=2,
-        )
-        qr.add_data(texto)
-        qr.make(fit=True)
-
-        img = qr.make_image(fill_color="black", back_color="white")
-
-        buffer = BytesIO()
-        img.save(buffer, format="PNG")
-        b64_data = base64.b64encode(buffer.getvalue()).decode("utf-8")
-
-        qr_image.src_base64 = b64_data
-        qr_image.visible = True
-        save_button.disabled = False
-        status_text.value = f"Caracteres: {len(texto)} | Versión QR: {qr.version}"
-        page.update()
-
-    def on_text_change(e: ControlEvent):
-        render_qr(e.control.value or "")
-
-    def on_save_result(e: FilePickerResultEvent):
-        if not e.path or not qr_image.src_base64:
-            return
-
-        target_path = Path(e.path)
-        if target_path.suffix.lower() != ".png":
-            target_path = target_path.with_suffix(".png")
-
-        img_bytes = base64.b64decode(qr_image.src_base64)
-        target_path.write_bytes(img_bytes)
-
-        status_text.value = f"Guardado en: {target_path}"
-        page.update()
-
-    file_picker = FilePicker(on_result=on_save_result)
-    page.overlay.append(file_picker)
-
-    def save_img(e: ControlEvent):
-        if not qr_image.src_base64:
-            return
-        file_picker.save_file(
-            dialog_title="Guardar código QR",
-            file_name="codigo_qr.png",
-            allowed_extensions=["png"],
-        )
-
-    save_button.on_click = save_img
-
-    data_field = TextField(
-        value="https://google.com",
-        label="Ingresa los datos para crear el QR",
-        on_change=on_text_change,
-        on_submit=on_text_change,
-        autofocus=True,
-        width=360,
-    )
-
-    page.add(
-        Column(
-            controls=[
-                Container(
-                    content=qr_image,
-                    padding=12,
-                    bgcolor=Colors.WHITE,
-                    border_radius=12,
-                ),
-                data_field,
-                Row(
-                    controls=[
-                        GeneratorButton(
-                            text="Generar Link Para Whatsapp",
-                            icon=Icons.CHAT,
-                            color=Colors.GREEN_800,
-                            on_click=lambda e: (
-                                setattr(data_field, "value", "https://wa.me/numero"),
-                                data_field.update(),
-                            ),
-                            expanded_width=235,
-                        ),
-                        GeneratorButton(
-                            text="Generar Link",
-                            icon=Icons.LINK,
-                            color=Colors.BLUE,
-                            on_click=lambda e: (
-                                setattr(data_field, "value", "https://"),
-                                data_field.update(),
-                            ),
-                            expanded_width=135,
-                        ),
-                        GeneratorButton(
-                            text="Generar Desde Imagen",
-                            icon=Icons.IMAGE,
-                            color=Colors.BLUE_GREY_700,
-                            on_click=lambda e: (
-                                setattr(data_field, "value", "https://"),
-                                data_field.update(),
-                            ),
-                            expanded_width=200,
-                        ),
-                    ],
-                    scroll="auto",
-                    expand=True,
-                    wrap=True,
-                ),
-                save_button,
-            ],
-            horizontal_alignment=CrossAxisAlignment.CENTER,
-            spacing=16,
-        )
-    )
-
-    render_qr(data_field.value)
+    @router.route("/")
+    def home(params: Params):
+        return Home(params)
 
 
 app(target=main)

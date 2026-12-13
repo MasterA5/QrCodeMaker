@@ -5,11 +5,11 @@ import math
 from io import BytesIO
 from pathlib import Path
 
+import qrcode
 from flet import *
 from flet_routing import FletRouter, Params
 from PIL import Image as PILImage
 from PIL import ImageDraw
-import qrcode
 
 
 def is_mobile_device(page_platform: PagePlatform):
@@ -55,6 +55,7 @@ class GeneratorButton(Container):
             self.width = 45 if not self.open else self.expanded_width
             self.animate = Animation(300, AnimationCurve.DECELERATE)
             self.on_hover = self._on_hover
+        self.update()
 
     def _on_hover(self, e: HoverEvent):
         if is_mobile_device(self.page.platform):
@@ -393,6 +394,9 @@ class Home(View):
         self.unique_field.update()
 
     def on_grid_change(self, e: ControlEvent):
+        if not e.control.value:
+            return
+        
         if int(e.control.value) > 64:
             e.control.value = "64"
 
@@ -463,11 +467,15 @@ class Home(View):
 
 
 def main(page: Page):
-    page.title = "Generador de QR en tiempo real"
+    page.title = "QR Maker"
     page.padding = 24
     page.horizontal_alignment = CrossAxisAlignment.CENTER
+    page.adaptive = True
 
-    page.platform = PagePlatform.ANDROID
+    if not is_mobile_device(page.platform):
+        page.window.width = 500
+        page.window.height = 850
+        page.window.resizable = False
 
     router = FletRouter(
         page=page,

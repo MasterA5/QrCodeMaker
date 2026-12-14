@@ -30,6 +30,9 @@ company = "Flet"
 # copyright text to display in about app dialogs
 copyright = "Copyright (C) 2025 by Flet"
 
+[tool.flet.android.permissions]
+"android.permission.CAMERA" = true
+
 [tool.flet.app]
 path = "src"
 

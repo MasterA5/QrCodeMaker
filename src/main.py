@@ -489,6 +489,10 @@ class Home(View):
         )
 
     def did_mount(self):
+        if is_mobile_device(self.page.platform):
+            self.page.overlay.append(self.scanner)
+            self.page.update()
+
         self._handle_navigation(
             ControlEvent(
                 "_none",
@@ -545,10 +549,24 @@ class Home(View):
         )
 
     def open_scanner(self, e):
-        if not is_mobile_device(self.page.platform):
-            return
+        # if not is_mobile_device(self.page.platform):
+        #     return
 
-        self.scanner.start()
+        try:
+            self.scanner.start()
+        except Exception as e:
+            self.page.open(
+                AlertDialog(
+                    content=Text(e),
+                    modal=True,
+                    actions=[
+                        Button(
+                            "Close",
+                            on_click=lambda e: self.page.close(e.control.parent),
+                        )
+                    ],
+                )
+            )
 
     def _handle_navigation(self, e):
         idx = int(e.data)
@@ -565,6 +583,8 @@ def main(page: Page):
     page.padding = 24
     page.horizontal_alignment = CrossAxisAlignment.CENTER
     page.adaptive = True
+
+    page.platform = PagePlatform.ANDROID
 
     if not is_mobile_device(page.platform):
         page.window.width = 500

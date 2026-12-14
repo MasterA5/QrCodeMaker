@@ -1,12 +1,19 @@
 from __future__ import annotations
 
 import base64
+import json
 import math
 from io import BytesIO
 from pathlib import Path
 
 import qrcode
 from flet import *
+from flet_barcode_scanner import (
+    BarcodeFormat,
+    BarcodeScanner,
+    CameraFacing,
+    DetectionMode,
+)
 from flet_routing import FletRouter, Params
 from PIL import Image as PILImage
 from PIL import ImageDraw
@@ -47,6 +54,9 @@ class GeneratorButton(Container):
         self.ink = True
 
     def did_mount(self):
+        if not self.page:
+            return
+
         if not is_mobile_device(self.page.platform):
             self.alignment = None
             self.expand = False
@@ -64,6 +74,7 @@ class GeneratorButton(Container):
         self.open = e.data == "true"
         self.text.visible = self.open
         self.width = 45 if not self.open else self.expanded_width
+        self.border_radius = 10 if self.open else 20
         self.text.update()
         self.update()
 
@@ -73,8 +84,25 @@ class Home(View):
         super().__init__()
         self.params = params
         self.router: FletRouter = self.params.router
+        self.scanner = BarcodeScanner(
+            camera_facing=CameraFacing.BACK,
+            detection_mode=DetectionMode.ONCE,
+            formats=[BarcodeFormat.QR, BarcodeFormat.CODE128, BarcodeFormat.PDF417],
+            torch=False,
+            auto_close=True,
+            overlay_title="Show the code to the camera",
+            on_result=self.handle_sumbit,
+        )
         self.export_mode: str = "png"  # "png" o "pdf"
         self.last_pdf_bytes: bytes | None = None
+        self.navigation_bar = NavigationBar(
+            destinations=[
+                NavigationBarDestination(icon=Icons.HOME, label="Inicio"),
+                NavigationBarDestination(icon=Icons.QR_CODE, label="Escanear QR"),
+            ],
+            selected_index=0,
+            on_change=self._handle_navigation,
+        )
 
         self.appbar = AppBar(
             leading=IconButton(
@@ -159,78 +187,103 @@ class Home(View):
             disabled=True,
         )
 
-        self.controls = [
-            Column(
-                controls=[
-                    Container(
-                        content=self.qr_image,
-                        padding=12,
-                        bgcolor=Colors.WHITE,
-                        border_radius=12,
-                    ),
-                    self.data_field,
-                    Column(
+        self.home_content = self.__build_home_content()
+        self.scanner_content = self.__build_qr_scanner_content()
+        self.controls = [self.__build_home_content()]
+
+    def __build_home_content(self):
+        return Column(
+            controls=[
+                Container(
+                    content=self.qr_image,
+                    padding=12,
+                    bgcolor=Colors.WHITE,
+                    border_radius=12,
+                ),
+                self.data_field,
+                Column(
+                    controls=[
+                        Row(
+                            controls=[
+                                self.grid_switch,
+                                self.cols_field,
+                                self.rows_field,
+                            ],
+                            alignment=MainAxisAlignment.CENTER,
+                            spacing=12,
+                            wrap=True,
+                        ),
+                        Row(
+                            controls=[self.unique_switch, self.unique_field],
+                            alignment=MainAxisAlignment.CENTER,
+                            spacing=12,
+                            wrap=True,
+                        ),
+                    ]
+                ),
+                Row(
+                    controls=[
+                        GeneratorButton(
+                            text="Generar Link Para Whatsapp",
+                            icon=Icons.CHAT,
+                            color=Colors.GREEN_800,
+                            on_click=lambda e: self._set_preset_data(
+                                "https://wa.me/numero"
+                            ),
+                            expanded_width=235,
+                        ),
+                        GeneratorButton(
+                            text="Generar Link",
+                            icon=Icons.LINK,
+                            color=Colors.BLUE,
+                            on_click=lambda e: self._set_preset_data(
+                                "https://google.com"
+                            ),
+                            expanded_width=135,
+                        ),
+                    ],
+                    scroll="auto",
+                    expand=True,
+                    wrap=is_mobile_device(self.page.platform)
+                    if self.page is not None
+                    else True,
+                ),
+                Row(
+                    controls=[
+                        self.save_png_button,
+                        self.save_pdf_button,
+                    ],
+                    alignment=MainAxisAlignment.CENTER,
+                    spacing=12,
+                    wrap=True,
+                ),
+                self.status_text,
+            ],
+            horizontal_alignment=CrossAxisAlignment.CENTER,
+            spacing=16,
+        )
+
+    def __build_qr_scanner_content(self):
+        return Column(
+            controls=[
+                Container(
+                    content=Row(
                         controls=[
-                            Row(
-                                controls=[
-                                    self.grid_switch,
-                                    self.cols_field,
-                                    self.rows_field,
-                                ],
-                                alignment=MainAxisAlignment.CENTER,
-                                spacing=12,
-                                wrap=True,
-                            ),
-                            Row(
-                                controls=[self.unique_switch, self.unique_field],
-                                alignment=MainAxisAlignment.CENTER,
-                                spacing=12,
-                                wrap=True,
-                            ),
-                        ]
-                    ),
-                    Row(
-                        controls=[
-                            GeneratorButton(
-                                text="Generar Link Para Whatsapp",
-                                icon=Icons.CHAT,
-                                color=Colors.GREEN_800,
-                                on_click=lambda e: self._set_preset_data(
-                                    "https://wa.me/numero"
-                                ),
-                                expanded_width=235,
-                            ),
-                            GeneratorButton(
-                                text="Generar Link",
-                                icon=Icons.LINK,
-                                color=Colors.BLUE,
-                                on_click=lambda e: self._set_preset_data(
-                                    "https://google.com"
-                                ),
-                                expanded_width=135,
-                            ),
-                        ],
-                        scroll="auto",
-                        expand=True,
-                        wrap=is_mobile_device(self.page.platform)
-                        if self.page is not None
-                        else True,
-                    ),
-                    Row(
-                        controls=[
-                            self.save_png_button,
-                            self.save_pdf_button,
+                            Icon(Icons.QR_CODE, color=Colors.WHITE),
+                            Text("Escanear QR"),
                         ],
                         alignment=MainAxisAlignment.CENTER,
-                        spacing=12,
-                        wrap=True,
                     ),
-                    self.status_text,
-                ],
-                horizontal_alignment=CrossAxisAlignment.CENTER,
-                spacing=16,
-            )
-        ]
+                    padding=10,
+                    bgcolor=Colors.BLUE_700,
+                    border_radius=10,
+                    ink=True,
+                    on_click=self.open_scanner,
+                ),
+            ],
+            expand=True,
+            alignment=MainAxisAlignment.END,
+        )
 
     def _set_preset_data(self, value: str):
         self.data_field.value = value
@@ -396,12 +449,12 @@ class Home(View):
     def on_grid_change(self, e: ControlEvent):
         if not e.control.value:
             return
-        
+
         if int(e.control.value) > 64:
             e.control.value = "64"
 
         e.control.update()
-            
+
         if e.control is self.grid_switch and self.grid_switch.value:
             self.unique_switch.value = False
             self._sync_switch_fields()
@@ -436,6 +489,15 @@ class Home(View):
         )
 
     def did_mount(self):
+        self._handle_navigation(
+            ControlEvent(
+                "_none",
+                "_none",
+                "1",
+                self.navigation_bar,
+                self.page,
+            )
+        )
         self.save_png_button.on_click = self.save_img
         self.save_pdf_button.on_click = self.save_pdf
 
@@ -464,6 +526,38 @@ class Home(View):
 
         if self.page is not None:
             self.page.update()
+
+    def handle_sumbit(self, e):
+        data = json.loads(e.data)["rawValue"]
+        parsed_data = json.loads(data)
+
+        self.page.open(
+            AlertDialog(
+                content=Text(data),
+                modal=True,
+                actions=[
+                    Button(
+                        "Close",
+                        on_click=lambda e: self.page.close(e.control),
+                    )
+                ],
+            )
+        )
+
+    def open_scanner(self, e):
+        if not is_mobile_device(self.page.platform):
+            return
+
+        self.scanner.start()
+
+    def _handle_navigation(self, e):
+        idx = int(e.data)
+
+        dests = {0: self.home_content, 1: self.scanner_content}
+
+        self.controls = [dests.get(idx, dests.get(0))]
+
+        self.update()
 
 
 def main(page: Page):

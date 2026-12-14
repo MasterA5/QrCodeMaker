@@ -12,6 +12,7 @@ dependencies = [
   "flet-routing>=1.1.0",
   "pillow>=11.3.0",
   "qrcode[pil]>=7.4.2",
+  "flet-barcode-scanner @ git+https://github.com/MasterA5/flet-barcode-scanner",
 ]
 
 [tool.flet]
